@@ -30,7 +30,7 @@ from .keys import Hotkey, parse_hotkey
 from .logging_setup import setup_logging
 from .overlay import Overlay
 from .sounds import Sounds
-from .stt import MAX_NARROW_SECONDS, Transcriber
+from .stt import MAX_STREAM_CHUNK_SECONDS, MODEL_DOWNLOAD_MB, MODEL_INFO, Transcriber
 from .textproc import postprocess
 from .tray import Tray
 from .winutil import acquire_single_instance, show_message
@@ -61,7 +61,7 @@ class App:
             lambda: self._events.put("limit"),
             cfg.audio.silence_threshold,
         )
-        self.transcriber = Transcriber(cfg.model, cfg.vad, models_dir())
+        self.transcriber = Transcriber(cfg.model, models_dir())
         hotkey = self._parse_or_default(cfg.hotkey.combo, _DEFAULT_COMBO)
         cancel = self._parse_or_default(cfg.hotkey.cancel, _DEFAULT_CANCEL)
         self._hotkey_vks = hotkey.all_vks()
@@ -113,8 +113,8 @@ class App:
             self.overlay.start()
         if not self.transcriber.is_cached():
             self.tray.notify(
-                "Первый запуск: скачиваю модель распознавания (~1.6 ГБ). "
-                "Это займёт несколько минут, прогресс — в логе."
+                f"Первый запуск: скачиваю GigaAM-v4 RNN-T E2E INT8 (~{MODEL_DOWNLOAD_MB} МБ). "
+                "Это займёт несколько минут."
             )
         self.transcriber.load()
         self.transcriber.warm_up()
@@ -213,7 +213,7 @@ class App:
         не растёт вместе с длиной диктовки.
         """
         target = self.cfg.streaming.chunk_seconds * SAMPLE_RATE
-        hard_max = MAX_NARROW_SECONDS * SAMPLE_RATE
+        hard_max = MAX_STREAM_CHUNK_SECONDS * SAMPLE_RATE
         while not self._stream_stop.wait(0.25):
             if self.recorder.pending_samples() < target:
                 continue
@@ -424,7 +424,7 @@ class App:
     def show_about(self) -> None:
         self.tray.notify(
             f"{APP_NAME} {__version__} — офлайн голосовой ввод.\n"
-            f"Модель: {self.cfg.model.repo} (CPU, {self.cfg.model.compute_type}).\n"
+            f"Модель: {MODEL_INFO}.\n"
             f"Хоткей: {self.cfg.hotkey.combo} ({self.cfg.hotkey.mode})."
         )
 

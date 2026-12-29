@@ -7,8 +7,9 @@
 WhisperType — офлайн голосовой ввод для Windows: хоткей → речь → распознанный текст вставляется
 в активное поле любого приложения. Однопроцессное десктопное приложение, без сети и без БД.
 
-**Стек:** Python 3.11 (строго), faster-whisper (CTranslate2, CPU), sounddevice, numpy,
-pystray + Pillow, весь WinAPI — на голом `ctypes`. Сборка: PyInstaller `--onedir` + Inno Setup 6.
+**Стек:** Python 3.11 (строго), GigaAM-v4 RNN-T E2E (ONNX Runtime CPU, INT8) через
+`onnx-asr==0.13.0`, sounddevice, numpy, pystray + Pillow, весь WinAPI — на голом `ctypes`.
+Torch и Transformers не нужны. Сборка: PyInstaller `--onedir` + Inno Setup 6.
 
 Подробная инженерная документация — в [docs/](docs/README.md).
 
@@ -42,7 +43,7 @@ build.bat
 ```
 whispertype/
   app.py       — оркестрация, state machine записи, main(); знает про все модули
-  stt.py       — распознавание + сужение окна энкодера (главная оптимизация)
+  stt.py       — GigaAM-v4 RNN-T E2E: pinned-загрузка, кэш, ONNX-инференс NumPy
   inject.py    — вставка текста: буфер обмена, SendInput, UIPI, возврат фокуса
   hotkey.py    — низкоуровневый хук WH_KEYBOARD_LL на своём потоке
   audio.py     — постоянно открытый InputStream + нарезка по паузам
@@ -120,13 +121,14 @@ worker (разбор очереди, распознавание), stream (нар
   добавляет корень репозитория в `sys.path`. Уже ломало CI.
 - **Хук-коллбэк (`hotkey._ll_proc`) не должен делать никакой работы** → только `queue.put`.
   Задержка → Windows снимает хук → лаги всей клавиатуры.
-- **Не развязывать `without_timestamps=frames is not None`** ([whispertype/stt.py](whispertype/stt.py))
-  → с таймкодами на узком окне модель дублирует текст.
-- **`streaming.chunk_seconds` не выше 25 (`MAX_NARROW_SECONDS`)** → выше окно энкодера перестаёт
-  сужаться, кусок идёт дорогим полным проходом, и `_finish()` виснет на `Transcriber._lock`.
-  Константа продублирована литералом в `config.py:_validate` — менять в обоих местах.
-- **`faster-whisper<2` в requirements не поднимать бездумно** → `adaptive_window` патчит
-  внутреннюю `pad_or_trim`, не публичный API.
+- **Модель закреплена в `stt.py`** → `gigaam-v4-e2e-rnnt`, INT8, pinned-ревизия экспорта
+  официальной `ai-sage/GigaAM-v4`. Полный набор `MODEL_FILES` обязателен для `is_cached()`.
+  После скачивания `load_model(..., path=...)` читает только локальный каталог.
+- **`streaming.chunk_seconds` не выше 25 (`MAX_STREAM_CHUNK_SECONDS`)** → это лимит ожидания
+  `Transcriber._lock`, а не full-context GigaAM (~400 с). Константа продублирована литералом
+  в `config.py:_validate` — менять в обоих местах.
+- **Старый `config.json` не перезаписывать при чтении** → Whisper-поля и `vad` игнорируются
+  с предупреждением; `cpu_threads`, `normalize_audio` и независимые настройки сохраняются.
 - **`.bat` только с CRLF** (закреплено в `.gitattributes`) → cmd.exe на LF ломает `if (...)` и `||`.
 - **Читать `config.json`/`history.json` через `encoding="utf-8-sig"`** → Блокнот и PowerShell
   сохраняют с BOM, на которой `json.loads` падает.
@@ -141,5 +143,6 @@ worker (разбор очереди, распознавание), stream (нар
 ## Данные на диске
 
 `%APPDATA%\WhisperType\` — `config.json`, `history.json` (настройки пользователя).
-`%LOCALAPPDATA%\WhisperType\` — `models\` (~1.6 ГБ), `logs\app.log` (5 × 2 МБ).
-Переменных окружения проект не использует; вся конфигурация — в `config.json`.
+`%LOCALAPPDATA%\WhisperType\` — `models\gigaam-v4-e2e-rnnt-int8` (~253 МБ),
+`logs\app.log` (5 × 2 МБ). Настройки берутся только из `config.json`; переменные
+`HF_HUB_DISABLE_TELEMETRY` и `ORT_DISABLE_TELEMETRY` выставляются для отключения телеметрии.

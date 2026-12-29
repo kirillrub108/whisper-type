@@ -86,38 +86,9 @@ DEFAULT_HALLUCINATION_PATTERNS: tuple[str, ...] = (
 
 @dataclass
 class ModelConfig:
-    repo: str = "deepdml/faster-whisper-large-v3-turbo-ct2"
-    compute_type: str = "int8_float32"
     # null — подобрать по числу логических процессоров (см. resolve_cpu_threads).
     cpu_threads: int | None = None
-    beam_size: int = 5
-    # Заданный язык экономит отдельный проход энкодера на автоопределении (вдвое быстрее).
-    # null — определять автоматически по списку languages, но платить этим проходом.
-    language: str | None = "ru"
-    languages: list[str] = field(default_factory=lambda: ["ru", "en"])  # кандидаты при авто
-    initial_prompt: str | None = None
-    hotwords: str | None = None
-    temperature_fallback: bool = True
-    compression_ratio_threshold: float = 2.4
-    log_prob_threshold: float = -1.0
-    no_speech_threshold: float = 0.6
     normalize_audio: bool = True
-    # Сужение окна энкодера под длину фразы — главное ускорение на CPU (turbo:
-    # ~1 с вместо ~4 с на короткой записи). Работает в связке с without_timestamps
-    # и нижним порогом окна 12 с (см. stt.py); редкий остаточный самоповтор
-    # схлопывается текстом (collapse_duplicated) без повторного распознавания.
-    adaptive_window: bool = True
-
-
-@dataclass
-class VadConfig:
-    enabled: bool = True
-    threshold: float = 0.35
-    # Пауза, разделяющая сегменты. При крупном значении речь после короткой
-    # паузы попадает в один сегмент, и если там сменился язык, Whisper
-    # обрывает расшифровку — вторая половина записи теряется целиком.
-    min_silence_duration_ms: int = 500
-    speech_pad_ms: int = 400
 
 
 @dataclass
@@ -169,7 +140,6 @@ class Config:
     log_level: str = "INFO"
     sounds: bool = True
     model: ModelConfig = field(default_factory=ModelConfig)
-    vad: VadConfig = field(default_factory=VadConfig)
     overlay: OverlayConfig = field(default_factory=OverlayConfig)
     streaming: StreamingConfig = field(default_factory=StreamingConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
@@ -186,24 +156,9 @@ _FIELD_TYPES: dict[str, tuple[type, ...]] = {
     "log_level": (str,),
     "sounds": (bool,),
     "hallucination_patterns": (list,),
-    "repo": (str,),
-    "compute_type": (str,),
     "cpu_threads": (int, type(None)),
-    "beam_size": (int,),
-    "language": (str, type(None)),
-    "languages": (list,),
-    "initial_prompt": (str, type(None)),
-    "hotwords": (str, type(None)),
-    "temperature_fallback": (bool,),
-    "compression_ratio_threshold": (int, float),
-    "log_prob_threshold": (int, float),
-    "no_speech_threshold": (int, float),
     "normalize_audio": (bool,),
-    "adaptive_window": (bool,),
     "enabled": (bool,),
-    "threshold": (int, float),
-    "min_silence_duration_ms": (int,),
-    "speech_pad_ms": (int,),
     "chunk_seconds": (int,),
     "input_device": (int, str, type(None)),
     "max_record_seconds": (int,),
@@ -255,22 +210,9 @@ def _validate(cfg: Config, warnings: list[str]) -> None:
     if cfg.inject.method not in ("clipboard", "type"):
         warnings.append(f"inject.method: неизвестный метод {cfg.inject.method!r}, использован clipboard")
         cfg.inject.method = "clipboard"
-    if not 1 <= cfg.model.beam_size <= 5:
-        warnings.append(f"model.beam_size: {cfg.model.beam_size} вне диапазона 1–5, использован 5")
-        cfg.model.beam_size = 5
-    langs = [lang for lang in cfg.model.languages if isinstance(lang, str) and lang]
-    if len(langs) != len(cfg.model.languages):
-        warnings.append("model.languages: нестроковые элементы отброшены")
-    cfg.model.languages = langs
-    if not 0.0 <= cfg.vad.threshold <= 1.0:
-        warnings.append(f"vad.threshold: {cfg.vad.threshold} вне диапазона 0–1, использовано 0.35")
-        cfg.vad.threshold = 0.35
-    if cfg.vad.speech_pad_ms < 0:
-        cfg.vad.speech_pad_ms = 400
-    if cfg.vad.min_silence_duration_ms < 0:
-        cfg.vad.min_silence_duration_ms = 500
-    # Больше stt.MAX_NARROW_SECONDS (сейчас 25) кусок перестаёт помещаться
-    # в сужаемое окно энкодера и резко дорожает — см. комментарий там.
+    # Лимит синхронизирован с stt.MAX_STREAM_CHUNK_SECONDS: он ограничивает
+    # ожидание общего замка инференса при завершении записи.
+
     if not 5 <= cfg.streaming.chunk_seconds <= 25:
         warnings.append(
             f"streaming.chunk_seconds: {cfg.streaming.chunk_seconds} вне диапазона 5–25, использовано 8"
@@ -304,6 +246,25 @@ def _validate(cfg: Config, warnings: list[str]) -> None:
         cfg.hallucination_patterns = [p for p in cfg.hallucination_patterns if isinstance(p, str)]
 
 
+_LEGACY_MODEL_FIELDS = {
+    "repo", "compute_type", "beam_size", "language", "languages", "initial_prompt",
+    "hotwords", "temperature_fallback", "compression_ratio_threshold", "log_prob_threshold",
+    "no_speech_threshold", "adaptive_window",
+}
+
+
+def _warn_legacy(raw: dict[str, Any], warnings: list[str]) -> None:
+    model = raw.get("model")
+    if isinstance(model, dict) and (legacy := sorted(_LEGACY_MODEL_FIELDS.intersection(model))):
+        warnings.append(
+            "model: устаревшие параметры Whisper проигнорированы: "
+            + ", ".join(legacy)
+            + "; используется GigaAM-v4 RNN-T E2E INT8"
+        )
+    if "vad" in raw:
+        warnings.append("vad: настройка удалена; тишина отсекается audio.silence_threshold")
+
+
 def load_config(path: Path | None = None) -> tuple[Config, list[str]]:
     """Читает конфиг; при отсутствии создаёт с дефолтами, при ошибках не падает."""
     path = path if path is not None else config_path()
@@ -322,6 +283,7 @@ def load_config(path: Path | None = None) -> tuple[Config, list[str]]:
     if not isinstance(raw, dict):
         warnings.append(f"{path.name}: корень не объект; использованы дефолты")
         return cfg, warnings
+    _warn_legacy(raw, warnings)
     _apply(cfg, raw, "", warnings)
     _validate(cfg, warnings)
     return cfg, warnings

@@ -1,14 +1,19 @@
 # -*- mode: python ; coding: utf-8 -*-
 # Сборка: pyinstaller --clean --noconfirm whispertype.spec
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, copy_metadata
 
-# Ассеты faster-whisper (Silero VAD onnx и т.п.)
-datas = collect_data_files("faster_whisper")
+# ONNX Runtime подгружает собственные DLL, а onnx-asr — конфиги и версию пакета.
+datas = (
+    collect_data_files("onnx_asr")
+    + collect_data_files("onnxruntime")
+    + copy_metadata("onnx-asr")
+)
+binaries = collect_dynamic_libs("onnxruntime")
 
 a = Analysis(
     ["launcher.py"],
     pathex=[],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=["pystray._win32"],
     hookspath=[],

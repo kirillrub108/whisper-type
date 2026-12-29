@@ -67,7 +67,8 @@ cmd.exe на LF-переводах ломает разбор блоков `if (.
 | Параметр | Значение | Почему |
 |---|---|---|
 | entry point | `launcher.py` | вызывает `multiprocessing.freeze_support()` |
-| `datas` | `collect_data_files("faster_whisper")` | ассеты, в т.ч. Silero VAD `.onnx` |
+| `datas` | `collect_data_files("onnx_asr") + collect_data_files("onnxruntime") + copy_metadata("onnx-asr")` | конфиги, данные ONNX Runtime и версия пакета |
+| `binaries` | `collect_dynamic_libs("onnxruntime")` | DLL CPU inference |
 | `hiddenimports` | `pystray._win32` | бэкенд подгружается динамически, анализатор его не видит |
 | `excludes` | `torch, tkinter, matplotlib, IPython, PyQt5, PySide6` | иначе в сборку попадут гигабайты ненужного |
 | `console` | `False` | GUI-приложение без консольного окна |
@@ -92,7 +93,7 @@ cmd.exe на LF-переводах ломает разбор блоков `if (.
 | `PrivilegesRequired` | `lowest` | установка без прав администратора |
 | `AppMutex` | `WhisperType.single-instance` | то же имя, что в [winutil.py](../whispertype/winutil.py) |
 | `ArchitecturesAllowed` | `x64compatible` | только 64-битные системы |
-| `Compression` | `lzma2/max` + `SolidCompression` | ~70 МБ итогового файла |
+| `Compression` | `lzma2/max` + `SolidCompression` | сжатие onedir (~136 МБ до упаковки в 1.4.0) |
 | `Languages` | русский + английский | |
 
 **`AppMutex` — важная деталь.** Если приложение запущено, установка и удаление сначала

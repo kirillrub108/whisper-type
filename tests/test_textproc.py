@@ -52,42 +52,6 @@ def test_own_ellipsis_kept() -> None:
     assert postprocess("это конец.", PATTERNS) == "это конец."
 
 
-def test_duplicated_text_detected() -> None:
-    from whispertype.textproc import looks_duplicated
-
-    assert looks_duplicated("Привет, это проверка. Привет, это проверка.")
-    assert looks_duplicated("Привет, это проверка! Привет, это проверка. Привет, это проверка.")
-
-
-def test_normal_text_not_flagged() -> None:
-    from whispertype.textproc import looks_duplicated
-
-    assert not looks_duplicated("Привет, это проверка распознавания речи на русском языке")
-    assert not looks_duplicated("Надо поучаствовать в хакатоне, а потом сделать доклад")
-
-
-def test_short_text_never_flagged() -> None:
-    from whispertype.textproc import looks_duplicated
-
-    assert not looks_duplicated("да да")
-    assert not looks_duplicated("")
-
-
-def test_collapse_duplicated_two_parts() -> None:
-    from whispertype.textproc import collapse_duplicated
-
-    assert collapse_duplicated("Привет, это проверка. Привет, это проверка.") == (
-        "Привет, это проверка."
-    )
-
-
-def test_collapse_duplicated_three_parts() -> None:
-    from whispertype.textproc import collapse_duplicated
-
-    text = "Привет, это проверка. Привет, это проверка. Привет, это проверка."
-    assert collapse_duplicated(text) == "Привет, это проверка."
-
-
 def test_menu_label_keeps_short_text() -> None:
     from whispertype.textproc import menu_label
 
@@ -113,10 +77,3 @@ def test_menu_label_collapses_whitespace() -> None:
     from whispertype.textproc import menu_label
 
     assert menu_label("две\n\nстроки  тут") == "две строки тут"
-
-
-def test_collapse_keeps_normal_text() -> None:
-    from whispertype.textproc import collapse_duplicated
-
-    text = "Привет, это проверка распознавания речи на русском языке"
-    assert collapse_duplicated(text) == text

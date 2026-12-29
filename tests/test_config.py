@@ -11,8 +11,11 @@ def test_missing_file_creates_defaults(tmp_path: Path) -> None:
     cfg, warnings = load_config(path)
     assert warnings == []
     assert path.exists()
-    assert cfg.model.beam_size == 5
-    assert cfg.model.languages == ["ru", "en"]
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert set(raw["model"]) == {"cpu_threads", "normalize_audio"}
+    assert "vad" not in raw
+    assert cfg.model.cpu_threads is None
+    assert cfg.model.normalize_audio is True
     assert cfg.hotkey.mode == "toggle"
 
 
@@ -27,14 +30,14 @@ def test_broken_json_falls_back(tmp_path: Path) -> None:
 def test_partial_override(tmp_path: Path) -> None:
     path = tmp_path / "config.json"
     path.write_text(
-        json.dumps({"model": {"beam_size": 3}, "hotkey": {"combo": "ctrl+alt+space"}}),
+        json.dumps({"model": {"normalize_audio": False}, "hotkey": {"combo": "ctrl+alt+space"}}),
         encoding="utf-8",
     )
     cfg, warnings = load_config(path)
     assert warnings == []
-    assert cfg.model.beam_size == 3
+    assert cfg.model.normalize_audio is False
     assert cfg.hotkey.combo == "ctrl+alt+space"
-    assert cfg.model.compute_type == "int8_float32"  # остальное — дефолты
+    assert cfg.model.cpu_threads is None  # остальное — дефолты
 
 
 def test_wrong_type_keeps_default(tmp_path: Path) -> None:
@@ -49,10 +52,11 @@ def test_wrong_type_keeps_default(tmp_path: Path) -> None:
 def test_out_of_range_values_clamped(tmp_path: Path) -> None:
     path = tmp_path / "config.json"
     path.write_text(
-        json.dumps({"model": {"beam_size": 99}, "hotkey": {"mode": "weird"}}), encoding="utf-8"
+        json.dumps({"streaming": {"chunk_seconds": 99}, "hotkey": {"mode": "weird"}}),
+        encoding="utf-8",
     )
     cfg, warnings = load_config(path)
-    assert cfg.model.beam_size == 5
+    assert cfg.streaming.chunk_seconds == 8
     assert cfg.hotkey.mode == "toggle"
     assert len(warnings) == 2
 
@@ -131,7 +135,7 @@ def test_cpu_threads_zero_falls_back_to_auto(tmp_path: Path) -> None:
     assert len(warnings) == 1
 
 
-def test_chunk_seconds_above_narrow_ceiling_falls_back(tmp_path: Path) -> None:
+def test_chunk_seconds_above_stream_ceiling_falls_back(tmp_path: Path) -> None:
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"streaming": {"chunk_seconds": 29}}), encoding="utf-8")
     cfg, warnings = load_config(path)
@@ -157,6 +161,42 @@ def test_silence_threshold_zero_allowed(tmp_path: Path) -> None:
     cfg, warnings = load_config(path)
     assert cfg.audio.silence_threshold == 0.0
     assert warnings == []
+
+
+def test_legacy_whisper_config_is_preserved(tmp_path: Path) -> None:
+    path = tmp_path / "config.json"
+    original = json.dumps(
+        {
+            "model": {
+                "repo": "deepdml/faster-whisper-large-v3-turbo-ct2",
+                "compute_type": "int8_float32",
+                "cpu_threads": 8,
+                "beam_size": 5,
+                "language": "ru",
+                "languages": ["ru", "en"],
+                "initial_prompt": "Docker",
+                "hotwords": None,
+                "temperature_fallback": True,
+                "compression_ratio_threshold": 2.4,
+                "log_prob_threshold": -1.0,
+                "no_speech_threshold": 0.6,
+                "normalize_audio": False,
+                "adaptive_window": True,
+            },
+            "vad": {"enabled": True, "threshold": 0.35},
+            "hotkey": {"combo": "f9"},
+        },
+        ensure_ascii=False,
+    )
+    path.write_text(original, encoding="utf-8")
+    cfg, warnings = load_config(path)
+    assert cfg.model.cpu_threads == 8
+    assert cfg.model.normalize_audio is False
+    assert cfg.hotkey.combo == "f9"
+    assert len(warnings) == 2
+    assert "GigaAM-v4" in warnings[0]
+    assert "vad" in warnings[1]
+    assert path.read_text(encoding="utf-8") == original
 
 
 def test_config_with_utf8_bom_is_read(tmp_path: Path) -> None:

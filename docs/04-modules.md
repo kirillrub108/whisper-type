@@ -7,16 +7,16 @@
 
 | Модуль | Строк | Роль | WinAPI | Покрыт тестами |
 |---|---:|---|:---:|:---:|
-| [config.py](../whispertype/config.py) | 328 | конфиг, пути, валидация | — | да (16) |
+| [config.py](../whispertype/config.py) | 294 | конфиг, пути, валидация | — | да (20) |
 | [keys.py](../whispertype/keys.py) | 102 | разбор строки хоткея в VK-коды | — | да (6) |
-| [textproc.py](../whispertype/textproc.py) | 93 | постобработка текста | — | да (19) |
+| [textproc.py](../whispertype/textproc.py) | 57 | постобработка текста | — | да (13) |
 | [history.py](../whispertype/history.py) | 71 | последние фразы | — | да (10) |
 | [logging_setup.py](../whispertype/logging_setup.py) | 27 | настройка логов | — | — |
 | [sounds.py](../whispertype/sounds.py) | 38 | звуковые сигналы | winsound | — |
 | [winutil.py](../whispertype/winutil.py) | 38 | single instance, MessageBox | да | — |
 | [autostart.py](../whispertype/autostart.py) | 53 | автозагрузка через реестр | winreg | — |
 | [audio.py](../whispertype/audio.py) | 212 | захват звука, нарезка | — | частично (6) |
-| [stt.py](../whispertype/stt.py) | 228 | распознавание речи | — | частично (19) |
+| [stt.py](../whispertype/stt.py) | 124 | распознавание речи | — | частично (10) |
 | [inject.py](../whispertype/inject.py) | 449 | вставка текста, буфер, фокус | да | частично (6) |
 | [hotkey.py](../whispertype/hotkey.py) | 161 | клавиатурный хук | да | — |
 | [overlay.py](../whispertype/overlay.py) | 362 | экранный индикатор | да | — |
@@ -39,9 +39,9 @@
 ```
 
 Разделение осмысленное: `APPDATA` в доменных сетях перемещается вместе с профилем,
-`LOCALAPPDATA` — нет, и класть туда 1.6 ГБ модели правильнее.
+`LOCALAPPDATA` — нет, и класть туда 253 МБ модели правильнее.
 
-**Дефолты** — вложенные dataclass'ы (`ModelConfig`, `VadConfig`, `OverlayConfig`,
+**Дефолты** — вложенные dataclass'ы (`ModelConfig`, `OverlayConfig`,
 `StreamingConfig`, `AudioConfig`, `HotkeyConfig`, `InjectConfig`), собранные в `Config`.
 
 **Загрузку с валидацией** — `load_config` / `_apply` / `_validate`. Подробно в
@@ -74,7 +74,6 @@
 |---|---|
 | `postprocess` | главная: вырезает галлюцинации, схлопывает пробелы, убирает осиротевшую пунктуацию, применяет `append_space` / `strip_final_period` |
 | `filter_hallucinations` | регистронезависимо вырезает подстроки из списка паттернов |
-| `looks_duplicated` / `collapse_duplicated` | детект и схлопывание самоповтора (см. [06-speed.md](06-speed.md)) |
 | `menu_label` | однострочная подпись пункта меню трея |
 
 Тонкости, каждая из которых закрыта тестом:
@@ -179,25 +178,22 @@ worker'а, которому нужно сразу же начинать расп
 
 ### `stt.py`
 
-`Transcriber` — обёртка над `faster_whisper.WhisperModel`. Полный разбор оптимизаций —
-в [06-speed.md](06-speed.md); здесь только структура.
+`Transcriber` — обёртка над `onnx_asr.load_model("gigaam-v4-e2e-rnnt", quantization="int8")`.
+Полный разбор оптимизаций — в [06-speed.md](06-speed.md); здесь только структура.
 
 ```
+load()
+  └─ is_cached()?               все пять обязательных файлов непустые
+  └─ snapshot_download()        только при неполном кэше, pinned-ревизия
+  └─ onnx_asr.load_model(path)  три ONNX sessions, CPU, INT8
+
 transcribe(audio)
   └─ normalize_audio()          нормализация громкости (если включена)
-  └─ _decode(audio, language)
-       └─ window_frames_for()   вычисляет ширину окна энкодера
-       └─ _run()                собственно inference под замком и патчем
-       └─ looks_duplicated()?   → collapse_duplicated()
-  └─ pick_language()            переопределение языка, если авто промахнулось
+  └─ recognize(float32, 16 кГц) E2E-текст под замком, без временного WAV
 ```
 
-Тяжёлый импорт `faster_whisper` отложен внутрь `load()`
-([stt.py:122](../whispertype/stt.py)) — чтобы иконка в трее появлялась мгновенно, не дожидаясь
-загрузки библиотеки.
-
-`warm_up()` прогоняет 1 с тишины с **выключенным VAD** — иначе тишина отсеклась бы и энкодер
-не прогрелся ([stt.py:143-152](../whispertype/stt.py)).
+Тяжёлые импорты `onnx_asr` и `onnxruntime` отложены внутрь `load()`. `warm_up()` прогоняет
+1 с тишины. Отдельного VAD нет: громкость проверяет `app.py`, пустой текст отсекает `postprocess`.
 
 ### `inject.py`
 

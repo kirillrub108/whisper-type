@@ -65,14 +65,14 @@ log.error("SendInput отправил %d/%d, GetLastError=%d", sent, len(inputs)
 
 | Файл | Тестов | Что проверяет |
 |---|---:|---|
-| [test_config.py](../tests/test_config.py) | 16 | загрузка, типы, диапазоны, BOM, автоподбор потоков |
-| [test_stt_logic.py](../tests/test_stt_logic.py) | 19 | окно энкодера, нормализация, выбор языка |
-| [test_textproc.py](../tests/test_textproc.py) | 19 | постобработка, галлюцинации, схлопывание, `menu_label` |
+| [test_config.py](../tests/test_config.py) | 20 | загрузка, типы, диапазоны, BOM, legacy-конфиг |
+| [test_stt_logic.py](../tests/test_stt_logic.py) | 10 | нормализация, полный INT8-кэш, контракт без модели |
+| [test_textproc.py](../tests/test_textproc.py) | 13 | постобработка, галлюцинации, `menu_label` |
 | [test_history.py](../tests/test_history.py) | 10 | добавление, лимит, персистентность, битые файлы |
 | [test_audio_cut.py](../tests/test_audio_cut.py) | 6 | поиск точки разреза |
 | [test_keys.py](../tests/test_keys.py) | 6 | разбор комбинаций хоткея |
 | [test_inject_helpers.py](../tests/test_inject_helpers.py) | 6 | `utf16_units`, `batched` |
-| **Итого** | **86** | |
+| **Итого** | **79** | |
 
 **Что НЕ покрывается и почему:** WinAPI (хук, `SendInput`, буфер обмена, слоёное окно) и
 захват звука. Их нельзя проверить без реального окружения — нужны настоящая клавиатура, окно
@@ -170,9 +170,8 @@ def _loop(self) -> None:
 | `AppId` в `installer.iss` | Windows перестанет узнавать приложение при обновлении |
 | Имя mutex'а `WhisperType.single-instance` | оно же в `AppMutex` инсталлятора — рассинхрон сломает установку поверх |
 | `*.bat text eol=crlf` в `.gitattributes` | cmd.exe ломается на LF |
-| `faster-whisper<2` в requirements | `adaptive_window` патчит внутреннюю `pad_or_trim`, не публичный API |
-| `without_timestamps=frames is not None` | развязка приведёт к дублям текста |
-| `chunk_seconds` ≤ `MAX_NARROW_SECONDS` | иначе куски проваливаются в дорогой путь |
+| `MODEL_FILES` и pinned `MODEL_REVISION` в `stt.py` | иначе кэш может быть неполным или невоспроизводимым |
+| `chunk_seconds` ≤ `MAX_STREAM_CHUNK_SECONDS` | ограничивает ожидание общего замка инференса |
 | `sizeof(INPUT) == 40` на x64 | `SendInput` молча перестанет работать |
 | Хук-коллбэк без тяжёлой работы | Windows снимет хук, клавиатура начнёт лагать |
 | Версия в двух местах при релизе | `__init__.py` и `installer.iss` |

@@ -52,8 +52,8 @@ worker поток                     старт
 foreground поток                 старт
 listener.start()                 ставит клавиатурный хук
 overlay.start()                  создаёт окно индикатора
-если модель не скачана           уведомление «~1.6 ГБ, это займёт время»
-transcriber.load()               ← долго: 1.6 ГБ с HuggingFace при первом запуске
+если модель не скачана           уведомление «GigaAM INT8, ~253 МБ»
+transcriber.load()               ← pinned-загрузка с HuggingFace один раз, затем локально
 transcriber.warm_up()            прогон 1 с тишины
 ready = True; tray.set_state("idle")
 ```
@@ -137,9 +137,9 @@ flowchart TD
    посреди слова задваивает его на стыке кусков. Функция `find_cut_point` ищет самый тихий
    фрейм, причём **с оглядкой назад** (`SEARCH_BACK_SECONDS = 6.0`), а не среди самых свежих
    данных.
-2. **Жёсткий предел 25 с, а не 29** ([app.py:208](../whispertype/app.py), константа
-   `MAX_NARROW_SECONDS` в [stt.py:35](../whispertype/stt.py)). Выше этой границы окно энкодера
-   перестаёт сужаться, и кусок проваливается в дорогой полный проход — подробнее в
+2. **Жёсткий предел 25 с** ([app.py](../whispertype/app.py), константа
+   `MAX_STREAM_CHUNK_SECONDS` в [stt.py](../whispertype/stt.py)). Full-context GigaAM принимает
+   до ~400 с, но крупный кусок надолго занял бы общий замок перед финальным хвостом — подробнее в
    [06-speed.md](06-speed.md).
 
 Каждый кусок фильтруется от галлюцинаций **отдельно** ([app.py:222](../whispertype/app.py)):
